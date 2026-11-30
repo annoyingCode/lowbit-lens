@@ -138,7 +138,8 @@ def run_setting(cfg, name, seed, sweep, w, a, fp32, calib, test, labels, device)
     t0 = time.perf_counter()
     model = build_fake_quant(fp32, name, calib, w, a, cfg.quant.batch_size, cfg.fakequant.edge_bits)
     calib_s = time.perf_counter() - t0
-    res = evaluate(model.to(device), test, cfg.train.eval_batch_size, device, cfg.data.num_classes)
+    # Batch size matters for low-bit activations on the GPU (D24); M3 uses the same one.
+    res = evaluate(model.to(device), test, cfg.fakequant.batch_size, device, cfg.data.num_classes)
     logits = res["logits"].numpy()
 
     ref = np.load(run_dir(cfg, name, seed) / "test_logits.npy")  # FP32 on the GPU
@@ -180,7 +181,7 @@ def observer_check(cfg: Config, calib: Split, test: Split, device: torch.device)
             for label, obs in (("stock", HistogramObserver), ("levels_aware", LevelsAwareHistogramObserver)):
                 fq = build_fake_quant(fp32, name, calib, w, a, cfg.quant.batch_size,
                                       cfg.fakequant.edge_bits, observer=obs).to(device)
-                row[f"{label}_acc"] = evaluate(fq, test, cfg.train.eval_batch_size, device,
+                row[f"{label}_acc"] = evaluate(fq, test, cfg.fakequant.batch_size, device,
                                                cfg.data.num_classes)["acc"]
             rows.append(row)
             print(f"{name} W{w}A{a}: stock {row['stock_acc']:.4f} | levels-aware {row['levels_aware_acc']:.4f}")

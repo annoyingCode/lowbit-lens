@@ -52,3 +52,15 @@ diagnostic_runs = 50
 bits = [8, 6, 4, 2]
 sweeps = ["both", "weights"]   # both = weights and activations at b bits; weights = only weights
 edge_bits = 8                  # first layer, last layer and the input stay at 8 bits
+batch_size = 64                # GPU batch size for simulated models, M2 and M3 alike: with
+                               # low-bit activations it changes a few predictions (D24)
+
+[explain]
+# M3: heatmaps and the sanity check (see docs/DECISIONS.md, D19-D24).
+batch_size = 64
+subset_per_class = 25      # Score-CAM and sanity-check subset: 25 clean test images per class = 200
+subset_seed = 0
+scorecam_batch_size = 64   # masked images per model run inside Score-CAM
+int8_threads = 4           # real INT8 Score-CAM: 4 threads; with batches of 64 this is ~3.5x faster than 1 (D22)
+sanity_seed = 0            # seed for the re-initialised weights in the sanity check
+broken_below = 0.5         # a model under 50% test accuracy counts as broken (D21), fixed before any heatmaps

@@ -236,6 +236,88 @@ def fakequant_tables(cfg: Config) -> tuple[list[dict], list[dict]] | None:
     return sweep_rows, check_rows
 
 
+def m3_tables(cfg: Config) -> dict[str, list[dict]]:
+    """Grad-CAM coverage, the randomization sanity check and the Score-CAM INT8 check."""
+    from scipy.stats import spearmanr
+
+    from .fakequant import settings
+
+    ex = cfg.paths.runs_dir / "explain"
+    out: dict[str, list[dict]] = {}
+    setting_labels = ["FP32"] + [f"W{w}A{a}" for _, w, a in settings(cfg)]
+
+    # Grad-CAM coverage: empty maps, changed predictions and the broken-model rule (D21).
+    gc = {}
+    for name in cfg.train.models:
+        for seed in cfg.seeds:
+            for label in setting_labels:
+                f = ex / "gradcam" / f"{name}_seed{seed}" / f"{label}.json"
+                if not f.exists():
+                    return out
+                gc[name, seed, label] = json.loads(f.read_text())
+    labels = load_labels(cfg.data.dataset, "test", cfg.data.size, cfg.paths.data_dir)
+    rows = []
+    for name in cfg.train.models:
+        for label in setting_labels:
+            accs, empties, changed = [], [], []
+            for seed in cfg.seeds:
+                z = np.load(ex / "gradcam" / f"{name}_seed{seed}" / f"{label}.npz")
+                accs.append(float((z["pred"] == labels).mean()))
+                empties.append(gc[name, seed, label]["empty_maps"])
+                changed.append(gc[name, seed, label]["changed"])
+            broken = [a < cfg.explain.broken_below for a in accs]
+            rows.append({
+                "model": name, "setting": label,
+                "test_acc_per_seed": " / ".join(f"{a:.3f}" for a in accs),
+                "broken_seeds": " / ".join("broken" if b else "ok" for b in broken),
+                "empty_maps_per_seed": " / ".join(map(str, empties)),
+                "changed_vs_fp32_per_seed": " / ".join(map(str, changed)),
+            })
+    out["gradcam_coverage"] = rows
+
+    # Sanity check: median Spearman to the original maps after each randomization step.
+    files = [ex / "sanity" / f"{n}_seed{s}.json" for n in cfg.train.models for s in cfg.seeds]
+    if all(f.exists() for f in files):
+        rows = []
+        for name in cfg.train.models:
+            runs = [json.loads((ex / "sanity" / f"{name}_seed{s}.json").read_text()) for s in cfg.seeds]
+            for k, step in enumerate(runs[0]["steps"]):
+                vals = [r["steps"][k]["median_spearman"] for r in runs]
+                rows.append({"model": name, "step": k + 1,
+                             "randomized_down_to": step["randomized_down_to"],
+                             "median_spearman_vs_original": mean_sd(vals, 3),
+                             "undefined_per_seed": " / ".join(str(r["steps"][k]["undefined"]) for r in runs)})
+        out["sanity_randomization"] = rows
+
+    # Score-CAM: does the simulated W8A8 model's heatmap match the real INT8 model's?
+    def sc(name, seed, label):
+        f = ex / "scorecam" / f"{name}_seed{seed}" / f"{label}.npz"
+        return np.load(f) if f.exists() else None
+
+    rows = []
+    for name in cfg.train.models:
+        for seed in cfg.seeds:
+            z = {lab: sc(name, seed, lab) for lab in ("FP32", "W8A8", "INT8")}
+            if any(v is None for v in z.values()):
+                continue
+
+            def med_rho(a, b):
+                r = [spearmanr(x.ravel(), y.ravel()).statistic for x, y in zip(a["maps"], b["maps"])
+                     if x.std() > 0 and y.std() > 0]
+                return float(np.median(r)), len(a["maps"]) - len(r)
+
+            sim_real, und1 = med_rho(z["W8A8"], z["INT8"])
+            fp_real, und2 = med_rho(z["FP32"], z["INT8"])
+            rows.append({"model": name, "seed": seed, "images": len(z["INT8"]["maps"]),
+                         "simulated_W8A8_vs_real_INT8": f"{sim_real:.3f}",
+                         "FP32_vs_real_INT8": f"{fp_real:.3f}",
+                         "same_prediction_W8A8_vs_INT8": int((z["W8A8"]["pred"] == z["INT8"]["pred"]).sum()),
+                         "undefined": f"{und1} / {und2}"})
+    if rows:
+        out["scorecam_int8_check"] = rows
+    return out
+
+
 def write_table(rows: list[dict], stem: str, cfg: Config, note: str) -> None:
     out = cfg.paths.results_dir / "tables"
     out.mkdir(parents=True, exist_ok=True)
@@ -309,6 +391,30 @@ def main(argv: list[str] | None = None) -> None:
             "Faithfulness check of the simulator: predictions of the simulated W8A8 model "
             "(GPU) vs the real INT8 model from M1 (CPU), on the 3421 test images.",
         )
+
+    notes = {
+        "gradcam_coverage": (
+            "Grad-CAM on all 3421 test images (the 6 duplicates are analysed apart later), per "
+            f"setting, seeds {list(cfg.seeds)}. A model counts as broken when its test accuracy "
+            f"is below {cfg.explain.broken_below:.0%} (rule fixed before any heatmaps, D21). Empty "
+            "maps: the model's class score was clipped by the simulated rounding, so no gradient "
+            "reached the explained layer (D23)."),
+        "sanity_randomization": (
+            "Sanity check (Adebayo et al., 2018): FP32 models, layers re-initialised cumulatively "
+            "from the output side; Grad-CAM on 200 test images (25 per class) for the class the "
+            "trained model predicted. Value: median per-image Spearman rank correlation to the "
+            "original maps, mean ± SD over seeds. Values near 0 mean the maps depend on the "
+            "trained weights, as a valid explanation method should. undefined = maps that are "
+            "constant (e.g. all zero), where a rank correlation is not defined."),
+        "scorecam_int8_check": (
+            "Score-CAM on 200 test images (25 per class): median per-image Spearman rank "
+            "correlation between heatmaps of the simulated W8A8 model and the real INT8 model, "
+            "and between FP32 and real INT8. A high first value means the simulation also "
+            "reproduces the real INT8 model's explanations, not only its predictions. undefined "
+            "= image pairs with a constant map (W8A8-vs-INT8 / FP32-vs-INT8)."),
+    }
+    for stem, rows in m3_tables(cfg).items():
+        write_table(rows, stem, cfg, notes[stem])
 
     obs_path = cfg.paths.runs_dir / "fakequant" / "observer_check.json"
     if obs_path.exists():

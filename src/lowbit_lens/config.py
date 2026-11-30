@@ -60,6 +60,18 @@ class FakeQuantCfg:
     bits: tuple[int, ...]
     sweeps: tuple[str, ...]
     edge_bits: int
+    batch_size: int
+
+
+@dataclass(frozen=True)
+class ExplainCfg:
+    batch_size: int
+    subset_per_class: int
+    subset_seed: int
+    scorecam_batch_size: int
+    int8_threads: int
+    sanity_seed: int
+    broken_below: float
 
 
 @dataclass(frozen=True)
@@ -71,6 +83,7 @@ class Config:
     quant: QuantCfg
     latency: LatencyCfg
     fakequant: FakeQuantCfg
+    explain: ExplainCfg
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -102,8 +115,10 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> Config:
         diagnostic_rounds=lat["diagnostic_rounds"], diagnostic_runs=lat["diagnostic_runs"],
     )
     fq = raw["fakequant"]
-    fakequant = FakeQuantCfg(bits=tuple(fq["bits"]), sweeps=tuple(fq["sweeps"]), edge_bits=fq["edge_bits"])
+    fakequant = FakeQuantCfg(bits=tuple(fq["bits"]), sweeps=tuple(fq["sweeps"]),
+                             edge_bits=fq["edge_bits"], batch_size=fq["batch_size"])
     if not set(fakequant.sweeps) <= {"both", "weights"} or not all(2 <= b <= 8 for b in fakequant.bits):
         raise ValueError(f"bad [fakequant] settings: {fakequant}")
+    explain = ExplainCfg(**raw["explain"])
     return Config(seeds=seeds, paths=paths, data=data, train=train, quant=quant,
-                  latency=latency, fakequant=fakequant)
+                  latency=latency, fakequant=fakequant, explain=explain)

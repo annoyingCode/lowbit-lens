@@ -1,5 +1,6 @@
 """Fast checks that run on CPU without downloading data or weights."""
 
+import numpy as np
 import pytest
 import torch
 
@@ -111,3 +112,83 @@ def test_fake_quant_grid_and_gradients(name):
         x.requires_grad_(True)
         fq(x)[0].max().backward()
         assert x.grad is not None and x.grad.abs().sum() > 0
+
+
+def test_grid_gradcam_matches_library_output():
+    """Our 7x7 adapter is the library's own map before its resize step."""
+    import cv2
+    from pytorch_grad_cam import GradCAM
+    from pytorch_grad_cam.utils.model_targets import ClassifierOutputTarget
+
+    from lowbit_lens.explain import GridGradCAM
+
+    torch.manual_seed(0)
+    model = build_model("resnet18", num_classes=8, pretrained=False).eval()
+    x = torch.randn(2, 3, 224, 224)
+    targets = [ClassifierOutputTarget(1), ClassifierOutputTarget(3)]
+    ours = GridGradCAM(model, [model.layer4])(input_tensor=x, targets=targets)
+    lib = GradCAM(model, [model.layer4])(input_tensor=x, targets=targets)
+    assert ours.shape == (2, 7, 7) and lib.shape == (2, 224, 224)
+    for o, l in zip(ours, lib):
+        resized = cv2.resize(o, (224, 224))
+        resized = (resized - resized.min()) / (resized.max() - resized.min() + 1e-7)
+        assert np.allclose(resized, l, atol=1e-4)
+
+
+def test_dequantize_adapter_and_device_wrapper():
+    from lowbit_lens.explain import WithDevice, dequantize_if_needed
+
+    q = torch.quantize_per_tensor(torch.tensor([0.5, 1.0]), 0.5, 0, torch.quint8)
+    assert torch.equal(dequantize_if_needed(q), torch.tensor([0.5, 1.0]))
+    plain = torch.tensor([1.0])
+    assert dequantize_if_needed(plain) is plain
+    wrapped = WithDevice(torch.nn.Identity())
+    assert next(wrapped.parameters()).device.type == "cpu"
+
+
+def test_subset_is_balanced_and_clean():
+    from lowbit_lens.config import load_config
+    from lowbit_lens.explain import subset_indices
+    import lowbit_lens.explain as ex
+
+    cfg = load_config()
+    labels = np.repeat(np.arange(8), 40)
+    ex_orig = ex.load_excluded_test_indices
+    ex.load_excluded_test_indices = lambda cfg: [0, 1, 2]  # pretend the first 3 are duplicates
+    try:
+        idx = subset_indices(cfg, labels)
+    finally:
+        ex.load_excluded_test_indices = ex_orig
+    assert len(idx) == 8 * cfg.explain.subset_per_class
+    assert np.all(np.bincount(labels[idx]) == cfg.explain.subset_per_class)
+    assert not set(idx) & {0, 1, 2}
+
+
+def test_sanity_helpers():
+    from lowbit_lens.explain import RANDOMIZATION_STEPS, randomize, spearman_per_image
+
+    a = np.random.default_rng(0).random((3, 7, 7)).astype(np.float32)
+    b = a.copy()
+    b[1] = 0.0  # a constant map: rank correlation undefined
+    rho = spearman_per_image(a, b)
+    assert np.isclose(rho[0], 1.0) and np.isnan(rho[1]) and np.isclose(rho[2], 1.0)
+
+    model = build_model("resnet18", num_classes=8, pretrained=False)
+    before = model.fc.weight.clone()
+    randomize(model.fc, 0)
+    assert not torch.equal(before, model.fc.weight)
+    for name, steps in RANDOMIZATION_STEPS.items():  # every step names a real layer
+        m = build_model(name, num_classes=8, pretrained=False)
+        for group in steps:
+            for layer in group:
+                m.get_submodule(layer)
+
+
+def test_run_cam_returns_maps_and_scores():
+    from lowbit_lens.explain import GridGradCAM, run_cam
+
+    torch.manual_seed(0)
+    model = build_model("resnet18", num_classes=8, pretrained=False).eval()
+    split = Split(torch.randint(0, 256, (5, 3, 64, 64), dtype=torch.uint8), torch.zeros(5, dtype=torch.long))
+    maps, logits = run_cam(GridGradCAM(model, [model.layer4]), split, np.zeros(5, dtype=int), 2, torch.device("cpu"))
+    assert maps.shape == (5, 2, 2) and logits.shape == (5, 8)  # 64 px input -> 2x2 grid

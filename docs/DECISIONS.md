@@ -221,3 +221,105 @@ in low-bit quantization research. The layer names are fixed per model and a
 test checks they are the first and last weighted layers.
 - *Alternative:* every layer at the same bit-width: one simple rule, but more
   models collapse completely, leaving little to explain.
+
+## D19. Which images get heatmaps (agreed)
+
+Grad-CAM runs on every test image for every model, seed and setting (the 6
+duplicated test images are computed but left out of the analysis, D10), so
+every image whose prediction changed is included. Score-CAM and the sanity
+check use a fixed subset: 25 clean test images per class (200), drawn with a
+fixed seed (`explain.subset_seed`).
+- *Alternative:* the 200-image subset for everything. At 8 bits only 1-10
+  predictions change, so a subset would contain almost none of them.
+
+## D20. Which class a heatmap explains (agreed)
+
+Each model's heatmap explains the class that model predicted (the reasons for
+its own decision). Where a quantized model predicts a different class than its
+FP32 model, a second heatmap for the FP32 class is stored, to ask whether the
+quantized model still sees the original evidence.
+- *Alternatives:* always FP32's class (does not explain the quantized model's
+  own decision); always the true label (mixes "explaining the model" with
+  "explaining the answer key").
+
+## D21. Broken models: a fixed rule, decided before any heatmaps (agreed)
+
+A model (each seed separately) with test accuracy below 50% counts as broken
+(`explain.broken_below`). Its heatmaps are computed and shown, labelled broken,
+but kept out of the main averages and reported separately: a model that gives
+nearly the same answer for every image has no decision to explain.
+- At the time of the decision the split was not a close call: every 2-bit
+  model and MobileNetV2 at W4A4 scored 7-23% (always guessing the most common
+  class gives 19.5%); every other model scored 56% or more. Any cut-off from
+  25% to 55% gives the same split.
+- Fixing the rule before seeing any heatmaps avoids choosing the cut-off that
+  makes results look best.
+- *Alternative:* average everything; broken models would pull every
+  similarity number down for a reason accuracy already shows.
+
+## D22. Score-CAM on real INT8: 3 seeds, overnight (agreed; estimate revised)
+
+200 images x 3 models x 3 seeds on the real INT8 models (CPU), and the same
+images on FP32 and simulated W8A8 (GPU). Real INT8 runs with batches of 64
+masked images on 4 threads: with batches (unlike single images, D13) more
+threads help, about 3.5x faster than 1 thread. 8 threads gave nothing extra.
+- My first estimate (6-8 h on 1 thread) was 3-4x too low; a timing test showed
+  about 26 h on 1 thread. On 4 threads it comes back to roughly 7 h.
+- *Alternative:* seed 0 only (no spread across seeds).
+
+## D23. Heatmap tool: pytorch-grad-cam for everything (agreed)
+
+PyTorch has no Grad-CAM or Score-CAM built in. All heatmaps come from the
+widely used `grad-cam` library (pytorch-grad-cam 1.5.7, pinned), so one
+established tool is used on every model. Three small adapters, each tested:
+- real INT8 activations are converted to floats before the library reads them;
+- maps stay at the target layer's 7x7 grid instead of being resized to
+  224x224 (a test checks they equal the library's own maps before its resize
+  step); as in the library, each map is scaled to [0, 1];
+- real INT8 models get a device marker, because the library finds the device
+  from the model's first weight and INT8 models keep weights in packed form.
+
+Target layers are the last convolutional blocks (ResNet-18 `layer4`,
+MobileNetV2 `features.18`, GoogLeNet `inception5b`), the usual Grad-CAM choice.
+
+**Empty heatmaps.** Simulated models also round their final class scores. If a
+winning score lies beyond the range seen in calibration it is clipped, a clipped
+value passes no gradient, and Grad-CAM returns an empty map. A check found this
+rare (5 of 3,421 test images above the range for ResNet-18 W8A8). Empty maps are
+kept, counted and reported for every model and setting; how they enter the
+similarity numbers is decided with the metrics (M4).
+- *Alternatives:* our own implementation checked against the library (more
+  of our own code to trust); Captum for Grad-CAM plus our own Score-CAM (two
+  tools, so differences could come from the tools).
+
+## D24. Low-bit simulated models are sensitive to GPU batch size (finding)
+
+Rebuilding a simulated model reproduces its stored predictions exactly when the
+same GPU batch size is used, but with a different batch size some predictions
+change. First seen for ResNet-18 seed 0 with low-bit activations (batch 64 vs
+256: W6A6 3, W4A4 6, W2A2 52 of 3,421 images; 0 with 8-bit activations, and 0 on
+the CPU). Rerunning the whole M2 sweep at batch 64 showed it can also happen,
+more rarely, with 8-bit activations (e.g. 1 image for ResNet-18 seed 1 W8A8, 5
+for GoogLeNet seed 1 W2A8). The GPU adds numbers in a slightly different order
+for different batch sizes; with a grid of levels, a value right at the edge
+between two levels can tip over, and coarser grids make this more likely. The
+M2 table moved only slightly (e.g. ResNet-18 W4A4 changed predictions per seed
+51/97/70 -> 49/104/69); no conclusion changed.
+- Note for honesty: the first version of this entry said it "never" happens
+  with 8-bit activations, generalising from one model and seed; the full rerun
+  showed otherwise.
+- **Consequence:** one GPU batch size (64, `fakequant.batch_size`) is used for
+  simulated models in M2 and M3, and M2 was rerun with it. Grad-CAM runs over
+  all test images in the same order as M2, and every run checks that its
+  predictions equal the stored ones, stopping otherwise.
+- This is reported as a property of low-bit simulation, not hidden.
+
+## D25. Sanity check design (standard setup from the M3 plan)
+
+Model-parameter randomization (Adebayo et al., 2018), cascading from the
+output side: for each FP32 model, layers are re-initialised with PyTorch's
+default initialisation one group at a time (fixed seed), and Grad-CAM is
+recomputed on the 200-image subset, for the class the trained model predicted.
+Similarity to the original maps is the Spearman rank correlation per image
+(the measure used in the original paper). A method that explains the model
+should show a large drop as layers are randomized.

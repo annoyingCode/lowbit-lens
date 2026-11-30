@@ -14,8 +14,8 @@ not test whether any model looks at the medically correct evidence. Each design
 choice and its alternatives are recorded in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 > **Status: work in progress.** Done: FP32 baselines (M0), real INT8
-> quantization (M1) and the simulated 8/6/4/2-bit sweep (M2). Next: the
-> explanations (Grad-CAM, Score-CAM) and the sanity check (M3).
+> quantization (M1), the simulated 8/6/4/2-bit sweep (M2) and the heatmaps
+> with their checks (M3). Next: comparing heatmaps across bit-widths (M4).
 > Every number here comes from a table the code generates; see
 > [docs/MILESTONES.md](docs/MILESTONES.md) for the plan.
 
@@ -55,6 +55,21 @@ by the code):
   ([fake_vs_real_int8.md](results/tables/fake_vs_real_int8.md)), and the
   activation range search was tested before choosing it
   ([observer_check.md](results/tables/observer_check.md)).
+- **Heatmaps (M3):** Grad-CAM for every model, seed and setting on all test
+  images, using the pytorch-grad-cam library with three small, tested adapters
+  ([gradcam_coverage.md](results/tables/gradcam_coverage.md) lists empty maps
+  and which models count as broken under a rule fixed in advance, D21).
+- **Sanity check:** [sanity_randomization.md](results/tables/sanity_randomization.md).
+  When the trained weights are scrambled, Grad-CAM maps of ResNet-18 and
+  GoogLeNet become unrelated to the originals, as they should. MobileNetV2's
+  maps keep a modest similarity (median rank correlation about 0.27) even with
+  all weights random, so part of its map shape is not learned; this is a
+  caveat for interpreting MobileNetV2's heatmaps.
+- **Simulated vs real INT8 heatmaps:** [scorecam_int8_check.md](results/tables/scorecam_int8_check.md).
+  Score-CAM, which needs no gradients, runs on the real INT8 models. Their
+  heatmaps match the simulated W8A8 models' heatmaps closely (median rank
+  correlation 0.997-1.000 across models and seeds), so the simulated models,
+  which Grad-CAM needs, stand in well for real INT8 ones.
 - **CPU speed (one laptop only):** [cpu_latency.md](results/tables/cpu_latency.md)
   for 1 thread, measured in alternating rounds, and
   [cpu_latency_multithread.md](results/tables/cpu_latency_multithread.md), a
@@ -110,12 +125,14 @@ src/lowbit_lens/
   predict.py             per-image test predictions for finished runs
   quantize.py            real INT8 quantization, size and CPU timing (M1)
   fakequant.py           simulated 8/6/4/2-bit quantization sweep (M2)
+  explain.py             Grad-CAM, Score-CAM and the sanity check (M3)
   report.py              tables built from run outputs
   reproduce.py           the one command that regenerates everything
 tests/                   CPU unit tests
 results/                 generated tables and figures (committed)
 runs/, data/             checkpoints and downloads (not committed)
 scripts/download_data.sh fallback dataset download
+scripts/run_m3.sh        the M3 runs in order, restartable (Score-CAM on real INT8 takes hours)
 docs/MILESTONES.md       plan
 docs/DECISIONS.md        every design choice, with reasons and alternatives
 ```
