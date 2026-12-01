@@ -64,3 +64,17 @@ scorecam_batch_size = 64   # masked images per model run inside Score-CAM
 int8_threads = 4           # real INT8 Score-CAM: 4 threads; with batches of 64 this is ~3.5x faster than 1 (D22)
 sanity_seed = 0            # seed for the re-initialised weights in the sanity check
 broken_below = 0.5         # a model under 50% test accuracy counts as broken (D21), fixed before any heatmaps
+
+[metrics]
+# M4: heatmap similarity (see docs/DECISIONS.md, D26-D29). Maps are compared on their 7x7 grid.
+top_k_cells = 10           # "top region" = the 10 highest of 49 squares (~20%)
+ssim_win_size = 3          # SSIM window on a 7x7 map
+bootstrap_samples = 1000   # resamples of the test images for the 95% intervals
+bootstrap_seed = 0
+
+[faithfulness]
+# M4: deletion / insertion test (see docs/DECISIONS.md, D30-D32).
+steps = 10                 # curve points after the start: ~10% of the image (5 of 49 squares) each
+blur_kernel = 51           # "removed" squares show a heavily blurred copy of the image
+blur_sigma = 10.0
+random_seed = 0            # fixed random square order per image, the reference curve

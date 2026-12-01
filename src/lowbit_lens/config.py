@@ -75,6 +75,22 @@ class ExplainCfg:
 
 
 @dataclass(frozen=True)
+class MetricsCfg:
+    top_k_cells: int
+    ssim_win_size: int
+    bootstrap_samples: int
+    bootstrap_seed: int
+
+
+@dataclass(frozen=True)
+class FaithfulnessCfg:
+    steps: int
+    blur_kernel: int
+    blur_sigma: float
+    random_seed: int
+
+
+@dataclass(frozen=True)
 class Config:
     seeds: tuple[int, ...]
     paths: Paths
@@ -84,6 +100,8 @@ class Config:
     latency: LatencyCfg
     fakequant: FakeQuantCfg
     explain: ExplainCfg
+    metrics: MetricsCfg
+    faithfulness: FaithfulnessCfg
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -120,5 +138,8 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> Config:
     if not set(fakequant.sweeps) <= {"both", "weights"} or not all(2 <= b <= 8 for b in fakequant.bits):
         raise ValueError(f"bad [fakequant] settings: {fakequant}")
     explain = ExplainCfg(**raw["explain"])
+    metrics = MetricsCfg(**raw["metrics"])
+    faithfulness = FaithfulnessCfg(**raw["faithfulness"])
     return Config(seeds=seeds, paths=paths, data=data, train=train, quant=quant,
-                  latency=latency, fakequant=fakequant, explain=explain)
+                  latency=latency, fakequant=fakequant, explain=explain, metrics=metrics,
+                  faithfulness=faithfulness)

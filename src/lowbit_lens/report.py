@@ -416,6 +416,78 @@ def main(argv: list[str] | None = None) -> None:
     for stem, rows in m3_tables(cfg).items():
         write_table(rows, stem, cfg, notes[stem])
 
+    sim_path = cfg.paths.runs_dir / "metrics" / "similarity_summary.json"
+    if sim_path.exists():
+        sims = json.loads(sim_path.read_text())
+        mc = cfg.metrics
+        common = (
+            "Grad-CAM heatmaps compared on their 7x7 grid, 3415 clean test images. Measures: "
+            "spearman = rank agreement of the 49 squares; top_overlap = intersection over union "
+            f"of the {mc.top_k_cells} highest squares; ssim = structural similarity "
+            f"({mc.ssim_win_size}x{mc.ssim_win_size} window). 1 = identical for all three. Pairs "
+            "where a map is constant (e.g. empty) are left out and counted in pairs_left_out. "
+            f"95% intervals in brackets: {mc.bootstrap_samples} resamples of the test images. ")
+        write_table(sims["similarity_vs_fp32"], "similarity_vs_fp32", cfg, common + (
+            "Each row: mean over images, mean ± SD over seeds, [95% interval]. The noise floor "
+            "row compares FP32 models of different seeds (pairs 0-1, 0-2, 1-2) on images where "
+            "both predict the same class: how much heatmaps differ from retraining alone. "
+            "Quantized rows compare each quantized model with its own FP32 model; broken seeds "
+            "(test accuracy below 50%, D21) are left out and listed."))
+        write_table(sims["similarity_by_prediction"], "similarity_by_prediction", cfg, common + (
+            "Images whose prediction stayed the same vs changed, pooled over working seeds "
+            "(mean [95% interval]). For changed images, map_explains says whether the quantized "
+            "map is for its own new prediction or for the FP32 model's class."))
+        if sims["similarity_broken"]:
+            write_table(sims["similarity_broken"], "similarity_broken", cfg, common + (
+                "Settings where every seed is broken (test accuracy below 50%, D21). Shown for "
+                "completeness; these models give nearly the same answer for every image, so their "
+                "heatmaps do not explain a real decision."))
+
+    gc_dir = cfg.paths.runs_dir / "explain" / "gradcam"
+    if (gc_dir / f"{cfg.train.models[0]}_seed{cfg.seeds[0]}" / "W8A8.npz").exists():
+        rows = []
+        excluded = set(load_excluded_test_indices(cfg))
+        for name in cfg.train.models:
+            all_gaps, flip_gaps = [], []
+            for seed in cfg.seeds:
+                lg = np.load(run_dir(cfg, name, seed) / "test_logits.npy")
+                srt = np.sort(lg, axis=1)
+                gap = srt[:, -1] - srt[:, -2]
+                keep = np.array([i not in excluded for i in range(len(gap))])
+                ch = np.load(gc_dir / f"{name}_seed{seed}" / "W8A8.npz")["changed"]
+                ch = np.array([i for i in ch if i not in excluded], dtype=int)
+                all_gaps.append(gap[keep])
+                flip_gaps.append(gap[ch])
+            a, f = np.concatenate(all_gaps), np.concatenate(flip_gaps)
+            rows.append({"model": name, "flipped_at_W8A8": len(f),
+                         "median_gap_flipped": f"{np.median(f):.2f}" if len(f) else "-",
+                         "max_gap_flipped": f"{f.max():.2f}" if len(f) else "-",
+                         "median_gap_all_images": f"{np.median(a):.2f}"})
+        write_table(rows, "flip_margins", cfg,
+                    "FP32 gap between the top two class scores (logits), pooled over seeds, for "
+                    "clean test images whose prediction changes at W8A8 vs for all clean test "
+                    "images. Small gaps mean the FP32 model was nearly undecided between two classes.")
+
+    from .faithfulness import summary as faith_summary
+
+    faith = faith_summary(cfg)
+    if faith is None:
+        print("faithfulness results not complete yet; skipping faithfulness tables")
+    else:
+        fnote = (
+            "Deletion/insertion (Petsiuk et al., 2018) on 3415 clean test images, Grad-CAM square "
+            f"order, {cfg.faithfulness.steps} steps of ~10% of the image; removed squares show a "
+            "blurred copy of the image (D30-D32). AUC = area under the probability of the explained "
+            "class. Lower deletion AUC and higher insertion AUC = more faithful. gain_vs_random = "
+            "improvement over removing squares in a fixed random order (higher = more faithful). "
+            "Mean over images, mean ± SD over seeds, [95% interval from resampling images]. Images "
+            "with an empty heatmap are left out (counted).")
+        write_table(faith["faithfulness"], "faithfulness", cfg,
+                    fnote + " Broken seeds (accuracy below 50%, D21) are left out and listed.")
+        if faith["faithfulness_broken"]:
+            write_table(faith["faithfulness_broken"], "faithfulness_broken", cfg,
+                        fnote + " Settings where every seed is broken (D21), shown for completeness.")
+
     obs_path = cfg.paths.runs_dir / "fakequant" / "observer_check.json"
     if obs_path.exists():
         obs = json.loads(obs_path.read_text())

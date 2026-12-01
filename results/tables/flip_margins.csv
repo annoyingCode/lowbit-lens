@@ -1,0 +1,4 @@
+model,flipped_at_W8A8,median_gap_flipped,max_gap_flipped,median_gap_all_images
+resnet18,9,0.13,0.75,11.06
+mobilenet_v2,27,0.37,2.61,12.24
+googlenet,6,0.30,0.74,10.97

@@ -16,6 +16,9 @@ discussion) or **revised** (changed; the entry says what changed and why).
   (faithfulness, via deletion/insertion).
 - **Novelty:** no claim of being first. A literature check comes before any
   framing in the README or blog post (scheduled in M4).
+- **Literature check done (M4, D33):** closely related prior work exists
+  (docs/RELATED_WORK.md); the project is framed as a controlled study that
+  builds on it.
 - *Alternative considered:* adding a dataset with segmentation masks to test
   "right evidence". Rejected for now (1–2 weeks of extra work); possible later
   extension.
@@ -323,3 +326,88 @@ recomputed on the 200-image subset, for the class the trained model predicted.
 Similarity to the original maps is the Spearman rank correlation per image
 (the measure used in the original paper). A method that explains the model
 should show a large drop as layers are randomized.
+
+## D26. Three similarity measures (agreed)
+
+Heatmaps are compared with three measures, each catching a different kind of
+change: Spearman rank correlation of the 49 squares (same order of
+importance?), overlap (intersection over union) of the 10 highest squares,
+about 20% (same most important region?), and SSIM with a 3x3 window (do the
+maps look alike?). All three are 1 for identical maps.
+- *Alternative:* rank agreement only (simplest, but can miss a moved top region).
+
+## D27. Compare at the real 7x7 resolution (agreed)
+
+Maps are compared on the 7x7 grid the model produces. Stretching to 224x224
+adds smooth in-between values, not information, and can make maps look more
+similar than they are.
+- *Alternative:* the stretched 224x224 maps people look at.
+
+## D28. Empty heatmaps are left out and counted (agreed)
+
+When either map is constant (in practice: an empty Grad-CAM map, D23), rank
+agreement and the top region are undefined, so the pair is left out and the
+number left out is reported in every table. A check confirmed that the left-out
+pairs are exactly the empty maps (e.g. ResNet-18 W8A8: 3 + 5 + 26 over seeds).
+- *Alternative:* count empty maps as zero similarity, which would penalise
+  quantization for a side effect of the simulation (clipped class scores).
+
+## D29. How similarity numbers are summarised (proposed)
+
+- Top region = the 10 highest squares; ties broken by position (stable sort).
+- Noise floor: FP32 seed pairs 0-1, 0-2, 1-2, on images where both seeds
+  predict the same class, so both maps explain the same class.
+- Each table cell: mean over images per seed (or seed pair), then mean ± SD
+  over seeds, with a 95% interval from 1,000 resamples of the test images
+  (images resampled jointly across seeds). Medians are in the per-image file.
+- Changed vs unchanged predictions: pooled over working seeds; for changed
+  images both the map for the new prediction and the map for the FP32 class are
+  compared with the FP32 map.
+- Fairness check: the noise floor uses only images where seeds agree, so the
+  quantized comparison was also checked on unchanged images only
+  (`similarity_by_prediction`); no conclusion changed.
+
+## D30. Faithfulness: "removed" squares show a blurred copy (agreed)
+
+Deletion and insertion (Petsiuk et al., 2018) replace removed squares with a
+heavily blurred copy of the same image (Gaussian, kernel 51, sigma 10); insertion
+starts from the fully blurred image. Colours and brightness stay natural, so a
+confidence drop reflects missing evidence rather than unusual black patches.
+- *Alternative:* black squares (the original deletion setting).
+
+## D31. Faithfulness: all images, 10 steps (agreed)
+
+All 3,415 clean test images (so changed predictions are included), in 10 steps
+of about 10% of the image (5 of 49 squares). The probability tracked is that of
+the class the heatmap explains. Step 0 (unmodified image) is checked to
+reproduce the explained class.
+- *Alternatives:* 49 steps (about 5x the compute for little change in AUC);
+  a 200-image subset (too few changed predictions).
+- Timing: about 3-4 min per setting for ResNet-18, 2-3x longer for the others;
+  roughly 8-9 h in total (my earlier estimate of 6-8 h was low).
+
+## D32. Faithfulness: random-order reference (agreed)
+
+Each image also gets deletion and insertion curves with its squares in a fixed
+random order (the same order for every model and setting), so results can be
+read as "better than random by how much".
+
+## D33. Framing after the literature check (agreed)
+
+Related work (Rabbi et al. 2026; Kerkouri et al. 2024; Angelakis 2026;
+an unread preprint, Quant-XAI) already compares quantized and full-precision
+explanations. The README presents this project as a controlled study building
+on that work, lists what it adds, and makes no "first" claims. Details and
+caveats in docs/RELATED_WORK.md.
+- *Alternative:* frame the project as a replication of Rabbi et al. on medical
+  data (too tied to one unreviewed preprint).
+
+## D34. Reading the faithfulness results (finding)
+
+At 8 bits, deletion and insertion results equal FP32's. At 4 bits (and
+MobileNetV2 at 6 bits) the two tests disagree: Grad-CAM's advantage over a random
+order shrinks for deletion and grows for insertion (e.g. ResNet-18 W4A4:
+deletion gain 0.221 -> 0.151, insertion gain 0.249 -> 0.299). Both tests depend on
+the model's confidence behaviour, which quantization changes (the random-order
+curves move as well). The project therefore claims no direction for
+faithfulness below 8 bits, only that the standard tests disagree.

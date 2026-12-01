@@ -11,14 +11,16 @@ Stages so far (more are added as milestones land, see docs/MILESTONES.md):
     5. simulated 8/6/4/2-bit sweep   -> runs/fakequant/   (milestone M2)
     6. Grad-CAM, sanity check, Score-CAM -> runs/explain/ (milestone M3; Score-CAM
        on real INT8 models takes several hours on a laptop CPU)
-    7. tables                        -> results/tables/*.{csv,md}
+    7. heatmap similarity + noise floor -> runs/metrics/   (milestone M4)
+    8. faithfulness (deletion/insertion) -> runs/faithfulness/ (M4; several hours)
+    9. tables                        -> results/tables/*.{csv,md}
 """
 
 from __future__ import annotations
 
 import argparse
 
-from . import audit, explain, fakequant, predict, quantize, report, train
+from . import audit, explain, fakequant, faithfulness, metrics, predict, quantize, report, train
 from .config import DEFAULT_CONFIG, load_config
 
 
@@ -34,25 +36,29 @@ def main(argv: list[str] | None = None) -> None:
         if args.force or not (train.run_dir(cfg, m, s) / "metrics.json").exists()
     ]
     if todo:
-        print("[1/7] training: " + ", ".join(f"{m} seed {s}" for m, s in todo))
+        print("[1/9] training: " + ", ".join(f"{m} seed {s}" for m, s in todo))
         for s in dict.fromkeys(s for _, s in todo):  # one call per seed, in order
             models = [m for m, s2 in todo if s2 == s]
             train.main(["--config", args.config, "--models", *models, "--seeds", str(s)])
     else:
-        print("[1/7] training: all FP32 runs present, skipping (use --force to retrain)")
+        print("[1/9] training: all FP32 runs present, skipping (use --force to retrain)")
 
-    print("[2/7] data audit")
+    print("[2/9] data audit")
     audit.main(["--config", args.config])
-    print("[3/7] test predictions")
+    print("[3/9] test predictions")
     predict.main(["--config", args.config])
-    print("[4/7] INT8 quantization and CPU timing")
+    print("[4/9] INT8 quantization and CPU timing")
     quantize.main(["--config", args.config] + (["--force"] if args.force else []))
-    print("[5/7] simulated bit-width sweep")
+    print("[5/9] simulated bit-width sweep")
     fakequant.main(["--config", args.config, "--observer-check"] + (["--force"] if args.force else []))
-    print("[6/7] heatmaps: Grad-CAM, sanity check, Score-CAM")
+    print("[6/9] heatmaps: Grad-CAM, sanity check, Score-CAM")
     for stage in ("gradcam", "sanity", "scorecam"):
         explain.main([stage, "--config", args.config] + (["--force"] if args.force else []))
-    print("[7/7] tables")
+    print("[7/9] heatmap similarity and noise floor")
+    metrics.main(["--config", args.config])
+    print("[8/9] faithfulness (deletion/insertion)")
+    faithfulness.main(["--config", args.config] + (["--force"] if args.force else []))
+    print("[9/9] tables")
     report.main(["--config", args.config])
 
 

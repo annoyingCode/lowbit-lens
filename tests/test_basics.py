@@ -192,3 +192,38 @@ def test_run_cam_returns_maps_and_scores():
     split = Split(torch.randint(0, 256, (5, 3, 64, 64), dtype=torch.uint8), torch.zeros(5, dtype=torch.long))
     maps, logits = run_cam(GridGradCAM(model, [model.layer4]), split, np.zeros(5, dtype=int), 2, torch.device("cpu"))
     assert maps.shape == (5, 2, 2) and logits.shape == (5, 8)  # 64 px input -> 2x2 grid
+
+
+def test_similarity_measures_on_toy_maps():
+    from lowbit_lens.config import load_config
+    from lowbit_lens.metrics import measure, spearman, top_k_iou
+
+    cfg = load_config()
+    a = np.arange(49, dtype=np.float32).reshape(1, 7, 7) / 48
+    rev = a[:, ::-1, ::-1].copy()  # same values, opposite order
+    const = np.zeros_like(a)
+    m = measure(np.concatenate([a, a, a]), np.concatenate([a, rev, const]), cfg)
+    assert np.allclose(m["spearman"][:2], [1.0, -1.0])
+    assert np.isclose(m["top_overlap"][0], 1.0) and np.isclose(m["top_overlap"][1], 0.0)
+    assert np.isclose(m["ssim"][0], 1.0) and m["ssim"][1] < 0.5
+    assert all(np.isnan(m[k][2]) for k in m)  # constant map: left out
+    # top overlap: 5 of 10 shared squares -> 5 / 15
+    b = a.copy().reshape(1, -1)
+    b[0, 39:44] = -1  # push 5 of the top-10 squares to the bottom
+    assert np.isclose(top_k_iou(a, b.reshape(1, 7, 7), 10)[0], 5 / 15)
+    assert np.isclose(spearman(a, a * 3 + 1)[0], 1.0)  # rank-based: scale does not matter
+
+
+def test_faithfulness_masks_and_orders():
+    from lowbit_lens.faithfulness import auc, cell_orders, square_mask
+
+    maps = np.zeros((2, 7, 7), dtype=np.float32)
+    maps[0, 0, 0], maps[0, 6, 6] = 1.0, 0.5  # square 0 first, then square 48
+    by_map, rand = cell_orders(maps, np.array([5, 9]), seed=0)
+    assert by_map[0, 0] == 0 and by_map[0, 1] == 48
+    again = cell_orders(maps, np.array([5, 9]), seed=0)[1]
+    assert np.array_equal(rand, again)  # random order is fixed per image
+    assert sorted(rand[0]) == list(range(49))
+    m = square_mask(by_map[:1], 1, 224, torch.device("cpu"))
+    assert m.shape == (1, 1, 224, 224) and m[0, 0, :32, :32].all() and m.sum() == 32 * 32
+    assert np.isclose(auc(np.ones((1, 11))), 1.0) and np.isclose(auc(np.zeros((1, 11))), 0.0)

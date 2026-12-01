@@ -196,6 +196,10 @@ def save(path: Path, image_idx: np.ndarray, res: dict, meta: dict) -> None:
     os.replace(tmp, path)
 
 
+def gradcam_path_for(cfg: Config, name: str, seed: int, label: str) -> Path:
+    return explain_dir(cfg) / "gradcam" / f"{name}_seed{seed}" / f"{label}.npz"
+
+
 def stored_logits(cfg: Config, name: str, seed: int, label: str) -> np.ndarray:
     """Test-set class scores saved by earlier milestones, in test-set order."""
     if label == "FP32":
