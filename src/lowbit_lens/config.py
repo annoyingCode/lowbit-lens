@@ -91,6 +91,15 @@ class FaithfulnessCfg:
 
 
 @dataclass(frozen=True)
+class FiguresCfg:
+    seed: int
+    grid_seed: int
+    changed_model: str
+    changed_setting: str
+    changed_examples: int
+
+
+@dataclass(frozen=True)
 class Config:
     seeds: tuple[int, ...]
     paths: Paths
@@ -102,6 +111,7 @@ class Config:
     explain: ExplainCfg
     metrics: MetricsCfg
     faithfulness: FaithfulnessCfg
+    figures: FiguresCfg
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -140,6 +150,7 @@ def load_config(path: str | Path = DEFAULT_CONFIG) -> Config:
     explain = ExplainCfg(**raw["explain"])
     metrics = MetricsCfg(**raw["metrics"])
     faithfulness = FaithfulnessCfg(**raw["faithfulness"])
+    figures = FiguresCfg(**raw["figures"])
     return Config(seeds=seeds, paths=paths, data=data, train=train, quant=quant,
                   latency=latency, fakequant=fakequant, explain=explain, metrics=metrics,
-                  faithfulness=faithfulness)
+                  faithfulness=faithfulness, figures=figures)

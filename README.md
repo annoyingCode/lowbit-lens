@@ -15,8 +15,9 @@ choice and its alternatives are recorded in [docs/DECISIONS.md](docs/DECISIONS.m
 
 > **Status: work in progress.** Done: FP32 baselines (M0), real INT8
 > quantization (M1), the simulated 8/6/4/2-bit sweep (M2), the heatmaps with
-> their checks (M3) and the comparison across bit-widths (M4). Next: figures
-> and the full reproduction run (M5).
+> their checks (M3), the comparison across bit-widths (M4) and figures with a
+> reproduction check (M5). Next: write-up and demo (M7); quantization-aware
+> training (M6) is optional.
 > Every number here comes from a table the code generates; see
 > [docs/MILESTONES.md](docs/MILESTONES.md) for the plan.
 
@@ -85,6 +86,20 @@ Read every number with its table; all come from the code, with 95% intervals.
   CNNs, simulated quantization below 8 bits, untuned training, and Grad-CAM on
   MobileNetV2 keeps some similarity even with random weights (sanity check).
 
+### Figures
+
+![Heatmap agreement with FP32 vs bit-width, with the seed-to-seed noise floor](results/figures/similarity_vs_bits.png)
+
+![Grad-CAM heatmaps of GoogLeNet across bit-widths](results/figures/heatmaps_googlenet.png)
+
+More: [accuracy vs bits](results/figures/accuracy_vs_bits.png),
+[faithfulness vs bits](results/figures/faithfulness_vs_bits.png),
+heatmap grids for [ResNet-18](results/figures/heatmaps_resnet18.png) and
+[MobileNetV2](results/figures/heatmaps_mobilenet_v2.png), and
+[changed predictions at 4 bits](results/figures/changed_predictions_googlenet_W4A4.png).
+Example images are picked by a fixed rule, not by hand (D36); every figure has a
+table with the exact numbers.
+
 ### All tables
 
 - **FP32 baselines:** [fp32_baselines.md](results/tables/fp32_baselines.md):
@@ -148,6 +163,11 @@ uv run pytest                            # fast CPU checks
 uv run python -m lowbit_lens.reproduce   # download data, train, regenerate tables
 ```
 
+**Reproduction check:** ResNet-18 (seed 0) was rebuilt from scratch with the
+one command and compared with the stored results: 28 of 30 saved results are
+identical to the last digit, and the other two (Score-CAM on the GPU) differ
+negligibly ([reproduction_check.md](results/tables/reproduction_check.md), D35).
+
 All settings live in [configs/default.toml](configs/default.toml); seeds are fixed
 and cuDNN runs in deterministic mode. A few GPU training kernels have no
 deterministic version, so retraining can differ very slightly from run to run;
@@ -180,6 +200,8 @@ src/lowbit_lens/
   explain.py             Grad-CAM, Score-CAM and the sanity check (M3)
   metrics.py             heatmap similarity and the noise floor (M4)
   faithfulness.py        deletion/insertion test (M4)
+  figures.py             all figures, drawn from saved results (M5)
+  repro_check.py         compares a from-scratch rebuild with the stored results (M5)
   report.py              tables built from run outputs
   reproduce.py           the one command that regenerates everything
 tests/                   CPU unit tests

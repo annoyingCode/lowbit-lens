@@ -174,7 +174,7 @@ def run_setting(cfg, name, seed, sweep, w, a, fp32, calib, test, labels, device)
 def observer_check(cfg: Config, calib: Split, test: Split, device: torch.device) -> list[dict]:
     """Stock vs levels-aware activation range search, seed-0 ResNet-18 and MobileNetV2."""
     rows = []
-    for name in ("resnet18", "mobilenet_v2"):
+    for name in [m for m in ("resnet18", "mobilenet_v2") if m in cfg.train.models]:
         fp32, _ = load_checkpoint(run_dir(cfg, name, 0) / "best.pt", map_location=CPU)
         for w, a in ((4, 4), (2, 8), (2, 2)):
             row = {"model": name, "seed": 0, "setting": f"W{w}A{a}"}

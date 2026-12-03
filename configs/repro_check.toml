@@ -1,0 +1,92 @@
+# Reproduction check (M5, D35): identical to default.toml except that it rebuilds
+# only ResNet-18 seed 0, from scratch, into separate folders. Compare with:
+#   python -m lowbit_lens.repro_check
+
+# Single source of truth for every experiment. Scripts read this file;
+# command-line flags only select what to run, they do not change settings.
+
+# Every model is trained once per seed. Three seeds give a spread for each result
+# and a "noise floor": how much two FP32 models that differ only in their seed
+# already disagree, which quantization effects are compared against.
+seeds = [0]
+
+[paths]
+data_dir = "data"        # MedMNIST downloads (gitignored)
+runs_dir = "runs_repro"  # separate folder: never touches the real runs
+results_dir = "results_repro"  # separate folder for the rebuilt tables
+
+[data]
+dataset = "bloodmnist"
+size = 224               # 28, 64, 128 or 224; see docs/MILESTONES.md for why 224
+num_classes = 8
+
+[train]
+models = ["resnet18"]
+epochs = 15
+batch_size = 64
+eval_batch_size = 256
+lr = 5e-4
+weight_decay = 1e-4
+label_smoothing = 0.0
+amp_dtype = "bfloat16"   # "bfloat16", "float16" or "float32"
+
+[quant]
+# M1: real INT8 post-training quantization (see docs/DECISIONS.md, D11-D14).
+backend = "onednn"        # the only quantized engine in the pinned Windows PyTorch build
+calib_images = 512        # random training images used to measure activation ranges
+calib_seed = 0            # fixed, so every model is calibrated on the same images
+batch_size = 64           # CPU batch size for calibration and test evaluation
+
+[latency]
+# CPU timing: one image at a time on 1 thread (see docs/DECISIONS.md, D13).
+# Each round times every model in FP32 and INT8 (order alternates by round);
+# a round's result is the median of `runs` timed passes after `warmup` passes.
+runs = 100
+warmup = 10
+rounds = 5
+seeds = [0]               # every seed of a model has the same structure, so time one
+# Multi-thread check, reported as a limitation: INT8 with more than one thread
+# was much slower than single-threaded in this PyTorch build on Windows.
+diagnostic_threads = [2, 4, 8]
+diagnostic_rounds = 3
+diagnostic_runs = 50
+
+[fakequant]
+# M2: simulated quantization sweep (see docs/DECISIONS.md, D15-D18).
+bits = [8, 6, 4, 2]
+sweeps = ["both", "weights"]   # both = weights and activations at b bits; weights = only weights
+edge_bits = 8                  # first layer, last layer and the input stay at 8 bits
+batch_size = 64                # GPU batch size for simulated models, M2 and M3 alike: with
+                               # low-bit activations it changes a few predictions (D24)
+
+[explain]
+# M3: heatmaps and the sanity check (see docs/DECISIONS.md, D19-D24).
+batch_size = 64
+subset_per_class = 25      # Score-CAM and sanity-check subset: 25 clean test images per class = 200
+subset_seed = 0
+scorecam_batch_size = 64   # masked images per model run inside Score-CAM
+int8_threads = 4           # real INT8 Score-CAM: 4 threads; with batches of 64 this is ~3.5x faster than 1 (D22)
+sanity_seed = 0            # seed for the re-initialised weights in the sanity check
+broken_below = 0.5         # a model under 50% test accuracy counts as broken (D21), fixed before any heatmaps
+
+[metrics]
+# M4: heatmap similarity (see docs/DECISIONS.md, D26-D29). Maps are compared on their 7x7 grid.
+top_k_cells = 10           # "top region" = the 10 highest of 49 squares (~20%)
+ssim_win_size = 3          # SSIM window on a 7x7 map
+bootstrap_samples = 1000   # resamples of the test images for the 95% intervals
+bootstrap_seed = 0
+
+[faithfulness]
+# M4: deletion / insertion test (see docs/DECISIONS.md, D30-D32).
+steps = 10                 # curve points after the start: ~10% of the image (5 of 49 squares) each
+blur_kernel = 51           # "removed" squares show a heavily blurred copy of the image
+blur_sigma = 10.0
+random_seed = 0            # fixed random square order per image, the reference curve
+
+[figures]
+# M5: figures (see docs/DECISIONS.md, D36). Example images are chosen by rule, not by hand.
+seed = 0                   # which training seed the heatmap grids show
+grid_seed = 0              # random pick of one correctly classified image per class
+changed_model = "googlenet"  # model/setting for the changed-prediction panel
+changed_setting = "W4A4"
+changed_examples = 4       # the first N changed clean test images by index

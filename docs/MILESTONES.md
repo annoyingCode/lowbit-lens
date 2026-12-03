@@ -10,7 +10,7 @@ committed that runs from a clean checkout. Status markers are updated as work la
 | M2 ✅ | 3 | **Bit-width sweep with fake quantization** | Own simulated-quantization modules (weights per-channel, activations per-tensor, calibrated ranges) at 8/6/4/2 bits; check that fake INT8 agrees with real INT8 predictions |
 | M3 ✅ | 4 | **Explanations** | Grad-CAM on FP32 and fake-quantized models; Score-CAM (gradient-free) on FP32, fake and real INT8; parameter-randomization sanity check (Adebayo et al., 2018) passes |
 | M4 ✅ | 5 | **Metrics** | Heatmap similarity vs FP32 (Spearman, top-k% IoU, SSIM) next to the seed-to-seed noise floor; deletion/insertion AUC; prediction-flipped vs unchanged images analysed separately; bootstrap confidence intervals; literature check of prior work |
-| M5 | 6 | **Results and reproducibility** | `python -m lowbit_lens.reproduce` regenerates every table and figure; heatmap grid across bit-widths; README results section written from the real numbers |
+| M5 ✅ | 6 | **Results and reproducibility** | `python -m lowbit_lens.reproduce` regenerates every table and figure; heatmap grid across bit-widths; README results section written from the real numbers |
 | M6 | 7 | **Optional extensions** | INT8 quantization-aware training (QAT) |
 | M7 | 8 | **Write-up** | Blog post for the portfolio, small visual demo, portfolio card linked to the repo |
 

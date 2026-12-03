@@ -411,3 +411,37 @@ deletion gain 0.221 -> 0.151, insertion gain 0.249 -> 0.299). Both tests depend 
 the model's confidence behaviour, which quantization changes (the random-order
 curves move as well). The project therefore claims no direction for
 faithfulness below 8 bits, only that the standard tests disagree.
+
+## D35. Reproduction check: one model rebuilt from scratch (agreed)
+
+ResNet-18 seed 0 is retrained from scratch into separate folders
+(`configs/repro_check.toml`: same settings, `runs_repro/`, `results_repro/`)
+and run through the whole pipeline; `python -m lowbit_lens.repro_check`
+compares every saved artifact with the original run
+(`results/tables/reproduction_check.md`). CPU timings are not compared.
+- *Alternatives:* rebuild all 9 models (about 19 h); skip (the one-command
+  pipeline would be untested end to end).
+- **Result:** 28 of 30 artifacts are identical to the last digit (training,
+  real INT8, all simulated settings, all Grad-CAM maps, the sanity check and all
+  faithfulness curves). The exceptions are Score-CAM on the GPU (FP32 and
+  simulated W8A8): tiny differences (largest 3.6e-5 and 0.003 on a 0-1 map),
+  with every map ranking the image regions the same way (rank agreement with
+  the original at least 0.9997). Likely cause: the heatmap step does not switch
+  on cuDNN's deterministic mode, and Score-CAM runs thousands of GPU passes per
+  image. Real INT8 Score-CAM (CPU) is identical. This does not affect any
+  conclusion; it is reported rather than hidden.
+- The rebuild's figures step first failed because the changed-prediction panel
+  named a model not in the rebuild; that panel is now skipped when its model is
+  absent.
+
+## D36. Figures: examples chosen by rule, single-hue heatmaps (agreed)
+
+- Heatmap grids show one image per class, chosen at random with a fixed seed
+  among clean test images that every FP32 seed of every model classifies
+  correctly; the changed-prediction panel shows the first such images by test
+  index (GoogLeNet, seed 0, W4A4). Nothing is hand-picked, and captions say so.
+- Heatmaps use a single-hue blue scale over a grey copy of the image (the blood
+  stain is itself purple-blue); no rainbow colour map. Maps are 7x7, smoothed
+  for display only.
+- Model colours follow a fixed order checked with a colour-vision-deficiency
+  validator; lines also differ by marker shape, and every chart has a table.

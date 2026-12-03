@@ -78,3 +78,11 @@ steps = 10                 # curve points after the start: ~10% of the image (5 
 blur_kernel = 51           # "removed" squares show a heavily blurred copy of the image
 blur_sigma = 10.0
 random_seed = 0            # fixed random square order per image, the reference curve
+
+[figures]
+# M5: figures (see docs/DECISIONS.md, D36). Example images are chosen by rule, not by hand.
+seed = 0                   # which training seed the heatmap grids show
+grid_seed = 0              # random pick of one correctly classified image per class
+changed_model = "googlenet"  # model/setting for the changed-prediction panel
+changed_setting = "W4A4"
+changed_examples = 4       # the first N changed clean test images by index
